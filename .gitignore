@@ -1,0 +1,5 @@
+build/
+signing/
+*.keystore
+pass.txt
+LogitAuth.apk
