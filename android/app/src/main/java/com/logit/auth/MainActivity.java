@@ -12,6 +12,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Handler;
@@ -28,6 +29,10 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -37,7 +42,7 @@ public class MainActivity extends Activity {
     private static final int TEXT = Color.rgb(241, 242, 244);
     private static final int MUTED = Color.rgb(146, 151, 161);
     private static final int ACCENT = Color.rgb(53, 208, 186);
-    private static final int REQ_SCAN = 7, REQ_CAMERA = 8;
+    private static final int REQ_SCAN = 7, REQ_CAMERA = 8, REQ_EXPORT = 9, REQ_IMPORT = 10;
 
     private Vault vault;
     private List<Account> accounts = new ArrayList<>();
@@ -45,6 +50,9 @@ public class MainActivity extends Activity {
     private ProgressBar topBar;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean scanning = false;
+    private boolean picking = false;
+    private char[] pendingExportPassword;
+    private boolean pendingExportPlain;
     private long lastWindow = -1;
 
     private final Runnable ticker = new Runnable() {
@@ -74,7 +82,7 @@ public class MainActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         handler.removeCallbacks(ticker);
-        if (!scanning && vault != null && vault.unlocked()) {
+        if (!scanning && !picking && vault != null && vault.unlocked()) {
             vault.lock();
             accounts = new ArrayList<>();
         }
@@ -246,6 +254,11 @@ public class MainActivity extends Activity {
         add.setBackgroundColor(Color.TRANSPARENT);
         add.setOnClickListener(v -> showManualDialog());
         header.addView(add);
+        Button menu = new Button(this);
+        menu.setText("\u22ee"); menu.setTextSize(20); menu.setTextColor(TEXT);
+        menu.setBackgroundColor(Color.TRANSPARENT);
+        menu.setOnClickListener(v -> showVaultMenu());
+        header.addView(menu);
         content.addView(header);
         content.addView(space(18));
         content.addView(text("CUENTAS", 11, MUTED, false));
@@ -297,6 +310,7 @@ public class MainActivity extends Activity {
                 ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                 cm.setPrimaryClip(ClipData.newPlainText("código", rawCode));
                 toast("Código copiado.");
+                if ("hotp".equals(a.type)) { a.counter++; saveAccounts(); refreshCodes(); }
             });
             card.addView(codeView);
             final int index = i;
@@ -365,6 +379,18 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int req, int result, Intent data) {
         super.onActivityResult(req, result, data);
         scanning = false;
+        picking = false;
+        if (req == REQ_EXPORT) {
+            if (result == RESULT_OK && data != null && data.getData() != null)
+                writeExport(data.getData());
+            else pendingExportPassword = null;
+            return;
+        }
+        if (req == REQ_IMPORT) {
+            if (result == RESULT_OK && data != null && data.getData() != null)
+                readImport(data.getData());
+            return;
+        }
         if (req == REQ_SCAN && result == RESULT_OK && data != null) {
             try { addAccount(Totp.parseOtpAuth(data.getStringExtra("qr"))); }
             catch (Exception e) { toast(e.getMessage() == null ? "QR no compatible." : e.getMessage()); }
@@ -378,6 +404,175 @@ public class MainActivity extends Activity {
         saveAccounts();
         refreshCodes();
         toast("Cuenta añadida.");
+    }
+
+
+    // ---------- Exportar / importar bóveda (formato Aegis) ----------
+
+    private void showVaultMenu() {
+        new AlertDialog.Builder(this)
+                .setTitle("Bóveda")
+                .setItems(new String[]{"Exportar bóveda (Aegis)", "Importar bóveda (Aegis)"},
+                        (d, which) -> {
+                            if (which == 0) showExportOptions();
+                            else startImport();
+                        })
+                .show();
+    }
+
+    private void showExportOptions() {
+        if (accounts.isEmpty()) { toast("No hay cuentas para exportar."); return; }
+        new AlertDialog.Builder(this)
+                .setTitle("Exportar bóveda")
+                .setMessage("Formato compatible con Aegis Authenticator.")
+                .setPositiveButton("Cifrada con contraseña", (d, w) -> showExportPassword())
+                .setNeutralButton("Sin cifrar", (d, w) -> confirmPlainExport())
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void showExportPassword() {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), dp(8), dp(20), 0);
+        EditText p1 = passwordField("Contraseña de la bóveda (mínimo 6 caracteres)");
+        EditText p2 = passwordField("Repite la contraseña");
+        form.addView(p1); form.addView(p2);
+        new AlertDialog.Builder(this)
+                .setTitle("Exportar cifrada")
+                .setView(form)
+                .setPositiveButton("Exportar", (d, w) -> {
+                    String a = p1.getText().toString(), c = p2.getText().toString();
+                    if (a.length() < 6) { toast("La contraseña debe tener al menos 6 caracteres."); return; }
+                    if (!a.equals(c)) { toast("Las contraseñas no coinciden."); return; }
+                    pendingExportPassword = a.toCharArray();
+                    pendingExportPlain = false;
+                    startExportPicker();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void confirmPlainExport() {
+        new AlertDialog.Builder(this)
+                .setTitle("Exportar sin cifrar")
+                .setMessage("El archivo contendrá las claves secretas en texto claro. "
+                        + "Cualquiera que lo obtenga podrá generar tus códigos.")
+                .setPositiveButton("Exportar sin cifrar", (d, w) -> {
+                    pendingExportPassword = null;
+                    pendingExportPlain = true;
+                    startExportPicker();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void startExportPicker() {
+        picking = true;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, "aegis-vault.json");
+        startActivityForResult(intent, REQ_EXPORT);
+    }
+
+    private void writeExport(Uri uri) {
+        final char[] password = pendingExportPassword;
+        final boolean plain = pendingExportPlain;
+        pendingExportPassword = null;
+        final List<Account> snapshot = new ArrayList<>(accounts);
+        toast("Exportando…");
+        new Thread(() -> {
+            try {
+                String json = plain ? AegisVault.exportPlain(snapshot)
+                        : AegisVault.exportEncrypted(snapshot, password);
+                try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                    out.write(json.getBytes(StandardCharsets.UTF_8));
+                }
+                handler.post(() -> toast("Bóveda exportada."));
+            } catch (Exception e) {
+                handler.post(() -> toast("No se pudo exportar la bóveda."));
+            }
+        }).start();
+    }
+
+    private void startImport() {
+        picking = true;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        startActivityForResult(intent, REQ_IMPORT);
+    }
+
+    private void readImport(Uri uri) {
+        toast("Leyendo bóveda…");
+        new Thread(() -> {
+            try {
+                String json;
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     ByteArrayOutputStream buf = new ByteArrayOutputStream()) {
+                    byte[] chunk = new byte[16384];
+                    int n;
+                    while ((n = in.read(chunk)) > 0) {
+                        buf.write(chunk, 0, n);
+                        if (buf.size() > 10 * 1024 * 1024)
+                            throw new IllegalArgumentException("Archivo demasiado grande.");
+                    }
+                    json = new String(buf.toByteArray(), StandardCharsets.UTF_8);
+                }
+                if (AegisVault.isEncrypted(json))
+                    handler.post(() -> showImportPassword(json));
+                else
+                    handler.post(() -> finishImport(json, null));
+            } catch (Exception e) {
+                handler.post(() -> toast("El archivo no es una bóveda Aegis válida."));
+            }
+        }).start();
+    }
+
+    private void showImportPassword(String json) {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), dp(8), dp(20), 0);
+        EditText pass = passwordField("Contraseña de la bóveda");
+        form.addView(pass);
+        new AlertDialog.Builder(this)
+                .setTitle("Importar bóveda")
+                .setMessage("La bóveda está cifrada. Introduce su contraseña.")
+                .setView(form)
+                .setPositiveButton("Importar", (d, w) ->
+                        finishImport(json, pass.getText().toString().toCharArray()))
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void finishImport(String json, char[] password) {
+        toast("Importando…");
+        new Thread(() -> {
+            try {
+                AegisVault.Result result = AegisVault.importVault(json, password);
+                handler.post(() -> {
+                    int added = 0;
+                    for (Account a : result.accounts) {
+                        boolean dup = false;
+                        for (Account x : accounts)
+                            if (x.secret.equals(a.secret) && x.issuer.equals(a.issuer)
+                                    && x.label.equals(a.label) && x.type.equals(a.type)) dup = true;
+                        if (!dup) { accounts.add(a); added++; }
+                    }
+                    saveAccounts();
+                    refreshCodes();
+                    String msg = added == 1 ? "1 cuenta importada."
+                            : added + " cuentas importadas.";
+                    if (result.skipped > 0)
+                        msg += " " + result.skipped + " no compatibles omitidas.";
+                    toast(msg);
+                });
+            } catch (Exception e) {
+                String msg = e.getMessage() == null ? "No se pudo importar la bóveda." : e.getMessage();
+                handler.post(() -> toast(msg));
+            }
+        }).start();
     }
 
     // ---------- Biometría ----------

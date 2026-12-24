@@ -12,8 +12,9 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 final class Account {
-    String issuer = "", label = "", secret = "", algorithm = "SHA1";
+    String issuer = "", label = "", secret = "", algorithm = "SHA1", type = "totp";
     int digits = 6, period = 30;
+    long counter = 0;
     String title() {
         if (!issuer.trim().isEmpty()) return issuer.trim();
         String t = label.contains(":") ? label.substring(0, label.indexOf(':')) : label;
@@ -41,9 +42,15 @@ final class Totp {
     }
 
     static String code(Account a, long epochSeconds) throws Exception {
-        if (a.digits < 6 || a.digits > 8 || a.period < 15 || a.period > 120)
+        if (a.digits < 6 || a.digits > 8)
             throw new IllegalArgumentException("Parámetros no compatibles.");
-        long counter = epochSeconds / a.period;
+        long counter;
+        if ("hotp".equals(a.type)) counter = a.counter;
+        else {
+            if (a.period < 15 || a.period > 120)
+                throw new IllegalArgumentException("Parámetros no compatibles.");
+            counter = epochSeconds / a.period;
+        }
         byte[] data = ByteBuffer.allocate(8).putLong(counter).array();
         String algo = "Hmac" + a.algorithm.toUpperCase().replace("-", "");
         Mac mac = Mac.getInstance(algo);
@@ -58,8 +65,9 @@ final class Totp {
 
     static Account parseOtpAuth(String text) throws Exception {
         URI uri = new URI(text.trim());
-        if (!"otpauth".equals(uri.getScheme()) || !"totp".equals(uri.getHost()))
-            throw new IllegalArgumentException("El QR no es un TOTP compatible.");
+        if (!"otpauth".equals(uri.getScheme())
+                || (!"totp".equals(uri.getHost()) && !"hotp".equals(uri.getHost())))
+            throw new IllegalArgumentException("El QR no es un código compatible.");
         String label = decode(uri.getRawPath() == null ? "" : uri.getRawPath().replaceFirst("^/", ""));
         Map<String, String> p = new HashMap<>();
         if (uri.getRawQuery() != null) for (String pair : uri.getRawQuery().split("&")) {
@@ -74,11 +82,14 @@ final class Totp {
         a.algorithm = (p.containsKey("algorithm") ? p.get("algorithm") : "SHA1").toUpperCase().replace("-", "");
         if (!a.algorithm.equals("SHA1") && !a.algorithm.equals("SHA256") && !a.algorithm.equals("SHA512"))
             throw new IllegalArgumentException("Algoritmo no compatible.");
+        a.type = uri.getHost();
         a.digits = Integer.parseInt(p.containsKey("digits") ? p.get("digits") : "6");
         a.period = Integer.parseInt(p.containsKey("period") ? p.get("period") : "30");
+        a.counter = Long.parseLong(p.containsKey("counter") ? p.get("counter") : "0");
         a.label = (label.contains(":") ? label.substring(label.indexOf(':') + 1) : label).trim();
         decodeSecret(a.secret);
-        if (a.digits < 6 || a.digits > 8 || a.period < 15 || a.period > 120)
+        if (a.digits < 6 || a.digits > 8 || a.counter < 0
+                || ("totp".equals(a.type) && (a.period < 15 || a.period > 120)))
             throw new IllegalArgumentException("Parámetros no compatibles.");
         return a;
     }

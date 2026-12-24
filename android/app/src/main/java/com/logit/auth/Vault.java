@@ -78,6 +78,7 @@ final class Vault {
             a.issuer = o.optString("issuer"); a.label = o.optString("label");
             a.secret = o.optString("secret"); a.algorithm = o.optString("algorithm", "SHA1");
             a.digits = o.optInt("digits", 6); a.period = o.optInt("period", 30);
+            a.type = o.optString("type", "totp"); a.counter = o.optLong("counter", 0);
             out.add(a);
         }
         return out;
@@ -87,7 +88,8 @@ final class Vault {
         JSONArray arr = new JSONArray();
         for (Account a : accounts) arr.put(new JSONObject()
                 .put("issuer", a.issuer).put("label", a.label).put("secret", a.secret)
-                .put("algorithm", a.algorithm).put("digits", a.digits).put("period", a.period));
+                .put("algorithm", a.algorithm).put("digits", a.digits).put("period", a.period)
+                .put("type", a.type).put("counter", a.counter));
         String enc = encrypt(vaultKey, arr.toString().getBytes(StandardCharsets.UTF_8));
         if (!prefs.edit().putString("data", enc).commit())
             throw new IllegalStateException("No se pudieron guardar las cuentas.");

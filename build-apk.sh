@@ -18,7 +18,7 @@ rm -rf "$OUT"; mkdir -p "$OUT/res" "$OUT/gen" "$OUT/classes" "$OUT/dex"
 $BT/aapt2 compile --dir "$ROOT/android/app/src/main/res" -o "$OUT/res.zip"
 $BT/aapt2 link -o "$OUT/base.apk" -I "$AJAR" \
   --manifest "$ROOT/android/app/src/main/AndroidManifest.xml" \
-  --java "$OUT/gen" --version-code 4 --version-name 1.3 \
+  --java "$OUT/gen" --version-code 5 --version-name 1.4 \
   --min-sdk-version 29 --target-sdk-version 35 "$OUT/res.zip"
 javac -source 11 -target 11 -encoding UTF-8 -cp "$AJAR:$ROOT/vendor/zxing-core-3.5.3.jar" \
   -d "$OUT/classes" "$ROOT"/android/app/src/main/java/com/logit/auth/*.java \

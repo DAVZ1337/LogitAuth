@@ -11,6 +11,7 @@ Aplicación Android de autenticación en dos pasos (2FA), local y privada. Sin c
 - Apertura con contraseña, huella o cara; se bloquea al salir de la app.
 - Secretos cifrados con AES-256-GCM y clave derivada de la contraseña (PBKDF2); desbloqueo biométrico protegido con Android Keystore.
 - Pantalla protegida contra capturas.
+- Exportar e importar la bóveda en formato Aegis Authenticator (cifrado con contraseña y sin cifrar).
 - Muy ligera: unos 0,28 MB.
 
 ## Descargar
