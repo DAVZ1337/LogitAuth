@@ -20,9 +20,9 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -60,6 +60,11 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // targetSdk 35: Android dibuja tras las barras del sistema (edge-to-edge).
+        // Se declara explícito y el contenido se separa con insets en base().
+        getWindow().setDecorFitsSystemWindows(false);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         vault = new Vault(this);
         if (!vault.exists()) showCreatePassword();
@@ -84,11 +89,49 @@ public class MainActivity extends Activity {
 
     // ---------- Pantallas ----------
 
+    private int statusBarHeight() {
+        int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        return id > 0 ? getResources().getDimensionPixelSize(id) : dp(24);
+    }
+
     private LinearLayout base() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
+        // La barra del móvil (hora/batería) queda visible arriba y el contenido
+        // empieza debajo con margen claro. Suelo inicial con la altura real de
+        // la barra, por si los insets llegan a cero o tarde en algún móvil.
+        root.setPadding(0, statusBarHeight(), 0, 0);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+            v.setPadding(bars.left, Math.max(bars.top, statusBarHeight()),
+                    bars.right, bars.bottom);
+            return WindowInsets.CONSUMED;
+        });
         return root;
+    }
+
+    private void show(LinearLayout root) {
+        setContentView(root);
+        root.requestApplyInsets();
+    }
+
+    // Pantalla centrada y bonita para crear/introducir contraseña.
+    private LinearLayout centeredCard(LinearLayout root) {
+        root.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(PANEL); bg.setCornerRadius(dp(22));
+        card.setBackground(bg);
+        card.setPadding(dp(26), dp(30), dp(26), dp(26));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.leftMargin = dp(24); lp.rightMargin = dp(24);
+        root.addView(card, lp);
+        TextView title = text("LogitAuth", 30, TEXT, true);
+        title.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.addView(title);
+        return card;
     }
 
     private TextView text(String s, float size, int color, boolean bold) {
@@ -121,12 +164,13 @@ public class MainActivity extends Activity {
 
     private void showCreatePassword() {
         LinearLayout root = base();
-        root.setPadding(dp(28), dp(64), dp(28), dp(28));
-        root.addView(text("LogitAuth", 28, TEXT, true));
-        root.addView(text("Crea una contraseña para proteger tus códigos.", 14, MUTED, false));
+        LinearLayout card = centeredCard(root);
+        TextView sub = text("Crea una contraseña para proteger tus códigos.", 14, MUTED, false);
+        sub.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.addView(space(8)); card.addView(sub);
         EditText p1 = passwordField("Contraseña (mínimo 6 caracteres)");
         EditText p2 = passwordField("Repite la contraseña");
-        root.addView(space(24)); root.addView(p1); root.addView(p2); root.addView(space(16));
+        card.addView(space(24)); card.addView(p1); card.addView(space(10)); card.addView(p2); card.addView(space(18));
         Button create = accentButton("Crear");
         create.setOnClickListener(v -> {
             String a = p1.getText().toString(), c = p2.getText().toString();
@@ -138,40 +182,41 @@ public class MainActivity extends Activity {
                 showMain(); handler.post(ticker);
             } catch (Exception e) { toast("No se pudo crear la bóveda."); }
         });
-        root.addView(create);
-        setContentView(root);
+        card.addView(create, new LinearLayout.LayoutParams(-1, dp(52)));
+        show(root);
     }
 
     private void showLock() {
         LinearLayout root = base();
-        root.setPadding(dp(28), dp(64), dp(28), dp(28));
-        root.addView(text("LogitAuth", 28, TEXT, true));
-        root.addView(text("Introduce tu contraseña o usa huella o cara.", 14, MUTED, false));
+        LinearLayout card = centeredCard(root);
+        TextView sub = text("Introduce tu contraseña o usa huella o cara.", 14, MUTED, false);
+        sub.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.addView(space(8)); card.addView(sub);
         EditText pass = passwordField("Contraseña");
-        root.addView(space(24)); root.addView(pass); root.addView(space(16));
+        card.addView(space(24)); card.addView(pass); card.addView(space(18));
         Button unlock = accentButton("Desbloquear");
         unlock.setOnClickListener(v -> {
             if (vault.unlockWithPassword(pass.getText().toString().toCharArray())) {
                 loadAccounts(); showMain(); handler.post(ticker);
             } else toast("Contraseña incorrecta.");
         });
-        root.addView(unlock);
+        card.addView(unlock, new LinearLayout.LayoutParams(-1, dp(52)));
         if (canBiometric() && vault.hasBiometricCopy()) {
-            root.addView(space(12));
+            card.addView(space(12));
             Button bio = new Button(this);
             bio.setText("Usar huella o cara");
             bio.setTextColor(TEXT); bio.setAllCaps(false);
             bio.setBackgroundColor(PANEL);
             bio.setOnClickListener(v -> promptBiometric());
-            root.addView(bio);
+            card.addView(bio, new LinearLayout.LayoutParams(-1, dp(48)));
             handler.postDelayed(this::promptBiometric, 350);
         }
-        setContentView(root);
+        show(root);
     }
 
     private void showMain() {
-        FrameLayout frame = new FrameLayout(this);
-        frame.setBackgroundColor(BG);
+        // La vista con los insets es la raíz real: sin contenedor intermedio
+        // que pueda quedarse los insets y dejar el encabezado bajo la hora.
         LinearLayout root = base();
 
         topBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -212,8 +257,7 @@ public class MainActivity extends Activity {
         scroll.addView(listBox);
         content.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
-        frame.addView(root);
-        setContentView(frame);
+        show(root);
         lastWindow = -1;
         refreshCodes();
     }

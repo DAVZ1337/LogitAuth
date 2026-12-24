@@ -1,9 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
+    <!-- escudo redondeado con degradado menta, con aire: no toca esquinas -->
+    <path android:pathData="M54,27 C60,31 67,33 74,34 L74,52 C74,65 66,74 54,79 C42,74 34,65 34,52 L34,34 C41,33 48,31 54,27 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="34" android:startY="27"
+                android:endX="74" android:endY="79" android:type="linear">
+                <item android:offset="0" android:color="#5EEAD4" />
+                <item android:offset="0.55" android:color="#35D0BA" />
+                <item android:offset="1" android:color="#14B8A6" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- interior oscuro del escudo -->
+    <path android:fillColor="#11181D"
+        android:pathData="M54,33 C58.5,36 63.5,37.5 68.5,38.3 L68.5,52 C68.5,61.5 62.5,68.5 54,72.5 C45.5,68.5 39.5,61.5 39.5,52 L39.5,38.3 C44.5,37.5 49.5,36 54,33 Z" />
+    <!-- ojo de cerradura -->
     <path android:fillColor="#35D0BA"
-        android:pathData="M54,22 L78,30 L78,52 C78,68 68,80 54,86 C40,80 30,68 30,52 L30,30 Z" />
-    <path android:fillColor="#101113"
-        android:pathData="M54,42 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 M50,47 L58,47 L58,64 L50,64 Z" />
+        android:pathData="M54,44 m-5.5,0 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0" />
+    <path android:fillColor="#35D0BA"
+        android:pathData="M51.8,47.5 L56.2,47.5 L57.6,59.5 C57.7,61 56.5,62 54,62 C51.5,62 50.3,61 50.4,59.5 Z" />
+    <!-- brillo superior -->
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.18"
+        android:pathData="M54,33 C58.5,36 63.5,37.5 68.5,38.3 L68.5,44 C63,41 45,41 39.5,44 L39.5,38.3 C44.5,37.5 49.5,36 54,33 Z" />
 </vector>

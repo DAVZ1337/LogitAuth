@@ -37,6 +37,7 @@ public class ScanActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        getWindow().setDecorFitsSystemWindows(false);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         preview = new TextureView(this);
@@ -49,7 +50,14 @@ public class ScanActivity extends Activity {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2);
         lp.gravity = Gravity.BOTTOM; lp.bottomMargin = 64;
         root.addView(hint, lp);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars =
+                    insets.getInsets(android.view.WindowInsets.Type.systemBars());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return android.view.WindowInsets.CONSUMED;
+        });
         setContentView(root);
+        root.requestApplyInsets();
         preview.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture s, int w, int h) { openCamera(); }
             public void onSurfaceTextureSizeChanged(android.graphics.SurfaceTexture s, int w, int h) { }
